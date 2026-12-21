@@ -88,7 +88,7 @@ Windows 的应用设置和会话锁在 `%APPDATA%\Session Relay`。Claude Code �
 
 ## 快速开始：原会话接力
 
-1. 打开 Session Relay，在侧栏选一组配对，或点 **+** 新建一组，再选择它的**项目目录**和**任务文档**。任务文档可以是项目里任何一个 Markdown 文件，指挥者每轮都会阅读并更新它，例如 `/path/to/project/docs/task.md`。
+1. 打开 Session Relay，在侧栏选一组配对，或点 **+** 新建一组，再选择它的**项目目录**和**任务文档**。点「新建…」可以直接在 App 里写一份，它会保存到项目的 `docs` 文件夹并自动选中。也可以选项目里任何一个 Markdown 文件，指挥者每轮都会阅读并更新它，例如 `/path/to/project/docs/task.md`。
 2. 从项目的会话列表里选 **Codex 会话**，或粘贴它的 ID 或链接；再选负责审查的 **Claude Code 会话**，设好轮数上限。
 3. 点「启用原会话接力」。App 会绑定 Codex 会话，并在本机为这个项目注册 `codex_relay` MCP 工具（Claude Code 的本机作用域）。不需要写 `.mcp.json`，仓库里也不会留下任何本机路径。
 4. 在审查会话里开一轮新对话，让工具加载进来。

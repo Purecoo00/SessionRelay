@@ -289,6 +289,75 @@ struct Sidebar: View {
     }
 }
 
+// MARK: - New task document
+
+/// Writes a task document into the project's docs folder and hands back its path.
+final class DocumentDraft: ObservableObject {
+    @Published var name: String
+    @Published var goal = ""
+    @Published var problem = ""
+    @Published var working = false
+    init(name: String) { self.name = name }
+
+    func create(in project: String, then done: @escaping (String) -> Void) {
+        working = true; problem = ""
+        let config = ["command": "document", "project": project, "name": name, "goal": goal]
+        DispatchQueue.global().async {
+            let result = Result { () -> String in
+                let reply = try relayReply(config, failure: L("无法创建任务文档"))
+                return (try JSONSerialization.jsonObject(with: reply) as? [String: Any])?["message"] as? String ?? ""
+            }
+            DispatchQueue.main.async {
+                self.working = false
+                switch result {
+                case .success(let path): done(path)
+                case .failure(let error): self.problem = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+struct NewDocumentSheet: View {
+    @ObservedObject var store: Store
+    @StateObject var draft: DocumentDraft
+    @Binding var p: Pair
+
+    func close() { store.showNewDocument = false }
+    func create() {
+        guard !demoMode else { close(); return }
+        draft.create(in: p.project) { p.document = $0; close() }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("新建任务文档").font(.headline)
+            TextField("任务名称", text: $draft.name, prompt: Text("任务名称")).labelsHidden()
+            VStack(alignment: .leading, spacing: 5) {
+                Text("要做什么（可选）").font(.callout).foregroundStyle(.secondary)
+                TextEditor(text: $draft.goal)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .padding(6)
+                    .frame(height: 130)
+                    .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
+            }
+            Text(draft.problem.isEmpty ? L("保存在项目的 docs 文件夹里，并自动选为这组配对的任务文档。留空的部分由指挥者在对话中补上。") : draft.problem)
+                .font(.caption).foregroundStyle(draft.problem.isEmpty ? Color.secondary : .red)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("取消", role: .cancel, action: close).keyboardShortcut(.cancelAction)
+                Button("创建", action: create).keyboardShortcut(.defaultAction).disabled(draft.working)
+            }
+        }
+        .padding(20)
+        .frame(width: 460)
+        .foregroundStyle(.primary)
+        .multilineTextAlignment(.leading)  // The sheet inherits the form row's trailing alignment.
+    }
+}
+
 // MARK: - Pair
 
 struct PairPage: View {
@@ -380,6 +449,14 @@ struct PairPage: View {
         if panel.runModal() == .OK, let url = panel.url { p.document = url.path }
     }
 
+    var newDocumentButton: some View {
+        Button("新建…") { store.showNewDocument = true }
+            .disabled(p.project.isEmpty)
+            .sheet(isPresented: $store.showNewDocument) {
+                NewDocumentSheet(store: store, draft: DocumentDraft(name: p.name), p: $p)
+            }
+    }
+
     // MARK: Setup
 
     var setupPage: some View {
@@ -406,6 +483,7 @@ struct PairPage: View {
                             .foregroundStyle(p.document.isEmpty ? .secondary : .primary)
                             .textSelection(.enabled)
                             .help(p.document)
+                        newDocumentButton
                         Button(p.document.isEmpty ? L("选择…") : L("更改…"), action: chooseDocument)
                     }
                 }

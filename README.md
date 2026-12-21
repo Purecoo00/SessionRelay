@@ -88,7 +88,7 @@ To preview the Windows interface on macOS, create `.venv`, install `windows/requ
 
 ## Quick start: in-session relay
 
-1. Open Session Relay and select a pair in the sidebar, or click **+** to add one. Choose its **project folder** and **task document**. The task document can be any Markdown file the lead should read and keep up to date, for example `/path/to/project/docs/task.md`.
+1. Open Session Relay and select a pair in the sidebar, or click **+** to add one. Choose its **project folder** and **task document**. Click **New…** to write one in the app: it is saved in the project's `docs` folder and selected for the pair. You can also choose any Markdown file the lead should read and keep up to date, for example `/path/to/project/docs/task.md`.
 2. Pick the **Codex chat** from the project's chats, or paste its ID or link. Pick the **Claude Code session** that reviews, and set a round limit.
 3. Click **Turn On In-Session Relay**. This binds the Codex chat and registers the `codex_relay` MCP tools for this project on your computer (Claude Code's local scope), so there is no `.mcp.json` to write and nothing machine-specific in your repository.
 4. Start a new conversation in your reviewer session so the tools load.

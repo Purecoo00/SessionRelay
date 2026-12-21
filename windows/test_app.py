@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from windows.demo import seed
 from windows.model import Language, Request, Store
+from windows.window import NewDocument, Window
 
 
 class FrontendTest(unittest.TestCase):
@@ -68,6 +69,24 @@ class FrontendTest(unittest.TestCase):
         self.assertEqual(events[0]["kind"], "history")
         self.assertEqual(events[0]["folder"], str(folder))
         self.assertEqual(events[0]["messages"][0]["text"], "任务回执")
+
+    def test_new_document_is_created_and_selected(self):
+        self.settings.write_text(json.dumps(dict(project=str(self.root))), encoding="utf-8")
+        store = Store(Language("zh"), settings=self.settings)
+        store.discover = lambda project: None
+        window = Window(store, "light")
+        dialog = NewDocument(window, lambda path: window.edit("document", path, rebuild=True, check=True))
+        dialog.name.setText("解析器")
+        dialog.goal.setPlainText("补齐 EOF 用例。")
+        loop = QEventLoop()
+        dialog.finished.connect(loop.quit)
+        QTimer.singleShot(10000, loop.quit)
+        dialog.create()
+        loop.exec()
+        store.stop()
+        path = Path(store.current.document)
+        self.assertEqual(path, self.root.resolve() / "docs" / "解析器.md")
+        self.assertIn("补齐 EOF 用例。", path.read_text(encoding="utf-8"))
 
     def test_demo_uses_no_worker_or_settings_file(self):
         store = Store(Language("zh"), demo=True, settings=self.settings)

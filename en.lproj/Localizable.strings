@@ -145,3 +145,10 @@
 "读不到本项目的 Codex 会话列表，可以直接粘贴 ID 或链接：" = "Could not list this project's Codex chats; paste an ID or link instead: ";
 "这个项目里还有其他配对。codex_relay 按调用它的 Claude Code 会话找到对应的配对，所以每个配对都要选定自己的 Claude Code 会话。" = "This project has other pairs. codex_relay finds the pair by the Claude Code session that calls it, so each pair needs its own Claude Code session.";
 "本次打开 App 以来这个配对的连接、交接和错误会记录在这里。" = "Connections, handoffs and errors for this pair since the app opened appear here.";
+"新建…" = "New…";
+"新建任务文档" = "New Task Document";
+"任务名称" = "Task name";
+"要做什么（可选）" = "What needs doing (optional)";
+"保存在项目的 docs 文件夹里，并自动选为这组配对的任务文档。留空的部分由指挥者在对话中补上。" = "Saved in the project's docs folder and selected for this pair. The lead fills in anything you leave empty during the conversation.";
+"创建" = "Create";
+"无法创建任务文档" = "Could not create the task document";

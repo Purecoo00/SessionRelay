@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from agents import Claude, Codex, cli_command, codex_threads, desktop_notes, project_sessions, resolve_claude_id
 import i18n
-from relay import (DIGEST, bootstrap, conversation, parse_decision, register_mcp, review_evidence, run_loop, session_locks, task_document,
+from relay import (DIGEST, bootstrap, conversation, new_document, parse_decision, register_mcp, review_evidence, run_loop, session_locks, task_document,
                    workspace)
 from relay_mcp import FINISH, PREFIX, SEND, ReviewHandoff, respond
 import live
@@ -725,6 +725,16 @@ class LiveRelayTest(unittest.TestCase):
                 task_document(self.root, value)
         live.bind(self.root, self.codex, check=False, document="notes/plan.md")
         self.assertIn(str(notes / "plan.md"), live.status(self.root))
+
+    def test_new_document_never_replaces_one(self):
+        first = new_document(self.root, "解析器: 边界/测试", "补齐 EOF 用例。")
+        again = new_document(self.root, "解析器: 边界/测试")
+        self.assertEqual(first, self.root / "docs" / "解析器- 边界-测试.md")
+        self.assertEqual(again.name, "解析器- 边界-测试 2.md")
+        self.assertIn("# 解析器: 边界/测试\n\n## 目标\n\n补齐 EOF 用例。\n", first.read_text(encoding="utf-8"))
+        self.assertIn("尚未填写", again.read_text(encoding="utf-8"))
+        self.assertEqual(new_document(self.root).name, "任务.md")
+        self.assertEqual(task_document(self.root, str(first)), first)
 
     def test_english_binding_speaks_english(self):
         self.addCleanup(i18n.set_lang, i18n.LANG)

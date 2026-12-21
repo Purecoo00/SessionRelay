@@ -20,6 +20,24 @@ func relayProcess(_ worker: URL, unbuffered: Bool = false) -> Process {
     return p
 }
 
+/// Runs one short relay.py command to its end and returns what it printed. Call it off the main thread.
+func relayReply(_ config: [String: Any], failure: String) throws -> Data {
+    guard let worker = Bundle.main.url(forResource: "relay", withExtension: "py") else { return Data() }
+    let p = relayProcess(worker), input = Pipe(), output = Pipe()
+    p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
+    let data = try JSONSerialization.data(withJSONObject: config)
+    try p.run()
+    input.fileHandleForWriting.write(data + Data([10]))
+    try input.fileHandleForWriting.close()
+    let reply = output.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    if p.terminationStatus != 0 {
+        let err = try? JSONSerialization.jsonObject(with: reply) as? [String: Any]
+        throw NSError(domain: "Relay", code: 1, userInfo: [NSLocalizedDescriptionKey: err?["message"] as? String ?? failure])
+    }
+    return reply
+}
+
 struct Entry: Identifiable {
     let id = UUID()
     var time = Date()
@@ -99,6 +117,7 @@ final class Store: ObservableObject {
     @Published var selected: String { didSet { if !demoMode { UserDefaults.standard.set(selected, forKey: "selectedPair") } } }
     @Published var tab = "setup"
     @Published var showCreate = false
+    @Published var showNewDocument = false
     @Published var deleting: Pair?
     @Published var discovery: [String: CodeDiscovery] = [:]
     @Published var discoveryError: [String: String] = [:]
@@ -185,22 +204,10 @@ final class Store: ObservableObject {
 
     func discover(_ project: String) {
         guard !demoMode, !project.isEmpty, !probing.contains(project) else { return }
-        guard let worker = Bundle.main.url(forResource: "relay", withExtension: "py") else { return }
         probing.insert(project)
         DispatchQueue.global().async {
-            let p = relayProcess(worker), input = Pipe(), output = Pipe()
-            p.standardInput = input; p.standardOutput = output; p.standardError = FileHandle.nullDevice
             do {
-                let data = try JSONSerialization.data(withJSONObject: ["command":"discover","project":project])
-                try p.run()
-                input.fileHandleForWriting.write(data + Data([10]))
-                try input.fileHandleForWriting.close()
-                let reply = output.fileHandleForReading.readDataToEndOfFile()
-                p.waitUntilExit()
-                if p.terminationStatus != 0 {
-                    let err = try? JSONSerialization.jsonObject(with: reply) as? [String: Any]
-                    throw NSError(domain:"Discovery",code:1,userInfo:[NSLocalizedDescriptionKey: err?["message"] as? String ?? L("会话检查失败")])
-                }
+                let reply = try relayReply(["command": "discover", "project": project], failure: L("会话检查失败"))
                 let result = try JSONDecoder().decode(CodeDiscovery.self, from: reply)
                 DispatchQueue.main.async {
                     self.probing.remove(project); self.discoveryError[project] = nil

@@ -300,6 +300,50 @@ def task_document(root, value):
     return path
 
 
+def new_document(root, name="", goal=""):
+    """Create a task document in the project's docs folder. A taken name gets a number."""
+    title = " ".join(name.split()) or t("任务", "Task")
+    stem = re.sub(r'[\\/:*?"<>|]', "-", title).strip(". ")[:60].strip(". ") or t("任务", "Task")
+    text = t(f"""# {title}
+
+## 目标
+
+{goal.strip() or '尚未填写。由指挥者在对话中与用户确认后写在这里。'}
+
+## 进展
+
+尚未开始。
+
+## 下一步
+
+由指挥者审查后填写。
+""", f"""# {title}
+
+## Goal
+
+{goal.strip() or 'Not written yet. The lead confirms it with the user in the conversation and records it here.'}
+
+## Progress
+
+Not started.
+
+## Next step
+
+The lead fills this in after reviewing.
+""")
+    folder = root / "docs"
+    folder.mkdir(exist_ok=True)
+    number = 1
+    while True:
+        path = folder / (stem + (f" {number}" if number > 1 else "") + ".md")
+        try:
+            with path.open("x", encoding="utf-8", newline="\n") as f:
+                f.write(text)
+            return path
+        except FileExistsError:
+            number += 1
+
+
 def paths(config):
     root = project_root(config["project"])
     doc = task_document(root, config.get("document"))
@@ -688,6 +732,10 @@ def main():
                         + ("on this PC. " if WINDOWS else "on this Mac. ")
                         + "Start a new conversation in the reviewer session to load the tools, then have Claude "
                           "dispatch with send_to_codex."))
+        return
+    if config.get("command") == "document":
+        os.umask(0o022)  # A project file, unlike the private run records.
+        emit("document", str(new_document(project_root(config["project"]), config.get("name", ""), config.get("goal", ""))))
         return
     if config.get("command") == "history":
         folder = Path(config.get("folder", "")).expanduser()

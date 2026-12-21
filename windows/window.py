@@ -8,12 +8,12 @@ from pathlib import Path
 from PySide6.QtCore import QLocale, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPalette
 from PySide6.QtWidgets import (
-    QApplication, QButtonGroup, QFileDialog, QFrame, QHBoxLayout, QLabel,
+    QApplication, QButtonGroup, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel,
     QLineEdit, QMainWindow, QMenu, QMessageBox, QProgressBar, QPushButton, QScrollArea, QSizePolicy,
     QStackedWidget, QTextEdit, QVBoxLayout, QWidget,
 )
 
-from windows.model import ROOT, last_path_part
+from windows.model import ROOT, Request, last_path_part
 from windows.symbols import RoundLimit, button_icon, pixmap, symbol_label
 
 PAGE = {"setup": ("设置", "sliders"), "chat": ("对话", "conversation"), "log": ("运行记录", "activity")}
@@ -73,6 +73,7 @@ def style(c):
     QLineEdit:focus, QTextEdit:focus {{ border: 1px solid {ACCENT}; border-radius: 4px; }}
     QSpinBox, QTextEdit {{ background: {c['control']}; border: 1px solid {c['edge']};
                                      border-radius: 5px; padding: 3px 6px; }}
+    QLineEdit[boxed="true"] {{ background: {c['control']}; border: 1px solid {c['edge']}; border-radius: 5px; padding: 4px 6px; }}
     QSpinBox {{ padding-right: 20px; }}
     QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 19px; height: 13px;
                                                  background: {c['control']}; }}
@@ -208,6 +209,57 @@ class PairRow(QWidget):
 
     def contextMenuEvent(self, event):
         self.window.pair_menu(self.pair, event.globalPos())
+
+
+class NewDocument(QDialog):
+    """Writes a task document into the project's docs folder and hands back its path."""
+    def __init__(self, window, created):
+        super().__init__(window)
+        self.store, self.L, self.created = window.store, window.L, created
+        self.project = window.pair.project
+        self.setObjectName("surface")
+        self.setWindowTitle(self.L("新建任务文档"))
+        self.setFixedWidth(460)
+        column = layout(self, margins=(20, 20, 20, 20), spacing=12)
+        self.name = QLineEdit(window.pair.name)
+        self.name.setProperty("boxed", True)
+        self.name.setPlaceholderText(self.L("任务名称"))
+        self.goal = QTextEdit()
+        self.goal.setAcceptRichText(False)
+        self.goal.setTabChangesFocus(True)
+        self.goal.setFixedHeight(130)
+        self.info = label(self.L("保存在项目的 docs 文件夹里，并自动选为这组配对的任务文档。留空的部分由指挥者在对话中补上。"),
+                          muted=True, caption=True, wrap=True)
+        self.accept_button = button(self.L("创建"), self.create, primary=True)
+        self.accept_button.setDefault(True)
+        cancel = button(self.L("取消"), self.reject)
+        cancel.setAutoDefault(False)
+        buttons = QWidget()
+        row = layout(buttons, "h", spacing=8)
+        row.addStretch()
+        row.addWidget(cancel)
+        row.addWidget(self.accept_button)
+        for widget in (self.name, label(self.L("要做什么（可选）"), muted=True), self.goal, self.info, buttons):
+            column.addWidget(widget)
+
+    def create(self):
+        if self.store.demo:
+            self.reject()
+            return
+        self.accept_button.setEnabled(False)
+        events = []
+
+        def finish(code, _errors, failure):
+            message = events[-1].get("message", "") if events else ""
+            if code == 0 and message:
+                self.created(message)
+                self.accept()
+            else:
+                self.info.setText(message or failure or self.L("无法创建任务文档"))
+                self.accept_button.setEnabled(True)
+
+        Request(self.store, dict(command="document", project=self.project, name=self.name.text(),
+                                 goal=self.goal.toPlainText()), events.append, finish).start()
 
 
 class Window(QMainWindow):
@@ -641,6 +693,9 @@ class Window(QMainWindow):
         if value:
             self.edit("document", str(Path(value)), rebuild=True, check=True)
 
+    def new_document(self):
+        NewDocument(self, lambda path: self.edit("document", path, rebuild=True, check=True)).exec()
+
     def create_session(self):
         if self.confirm(self.L("新建本地 Claude Code 会话？"),
                         self.L("将在项目目录打开 Claude Code 并自动填入新 ID。首次使用时请完成登录。它会先阅读任务文档，你可以补充旧 Chat 中尚未记录的决定。"),
@@ -666,7 +721,8 @@ class Window(QMainWindow):
         self.section("配对信息", [
             ("名称", self.text_field("name", self.store.title(title_pair))),
             ("项目目录", self.file_choice(pair.project, self.choose_project)),
-            ("任务文档", self.file_choice(document, self.choose_document, mono=True, tip=pair.document)),
+            ("任务文档", self.file_choice(document, self.choose_document, mono=True, tip=pair.document,
+                                         create=self.new_document)),
         ], self.L("任务文档是指挥者每轮阅读和更新的 Markdown 文件，可以放在项目里的任何位置。名称留空时使用 Codex 会话的标题。"))
 
         account = self.store.discovery_error.get(pair.project) or discovery.get("claudeError")
@@ -862,14 +918,18 @@ class Window(QMainWindow):
         sync(field.text())
         return self.controls(field, dropdown)
 
-    def file_choice(self, text, action, mono=False, tip=""):
+    def file_choice(self, text, action, mono=False, tip="", create=None):
         name = file_label(text or self.L("未选择"))
         name.setProperty("mono", mono)
         name.setProperty("muted", not bool(text))
         name.setToolTip(tip or text)
-        name.setText(name.fontMetrics().elidedText(name.text(), Qt.TextElideMode.ElideMiddle, 375))
+        name.setText(name.fontMetrics().elidedText(name.text(), Qt.TextElideMode.ElideMiddle, 300 if create else 375))
         change = button(self.L("更改…" if text else "选择…"), action)
-        return self.controls(name, change)
+        if create is None:
+            return self.controls(name, change)
+        new = button(self.L("新建…"), create)
+        new.setEnabled(bool(self.pair.project))
+        return self.controls(name, new, change)
 
     def segments(self, key, choices):
         widget = QFrame()
