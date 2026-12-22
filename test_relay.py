@@ -334,6 +334,35 @@ class RelayTest(unittest.TestCase):
             output.assert_called_once_with("external")
             self.assertEqual(review.call_count,1)
 
+    def test_queued_prompt_folded_into_a_running_turn(self):
+        codex, prompt = self.agents["codex"], "第 2 轮指令"
+        polls = []
+        def rpc(method, params):
+            if method == "thread/turns/list":
+                polls.append(1)
+                status = "completed" if len(polls) > 2 else "inProgress"
+                return {"data": [{"id": "busy", "status": status}, {"id": "old", "status": "completed"}]}
+            assert params["turnId"] == "busy", params
+            said = [{"item": {"type": "userMessage", "clientId": "other", "content": [{"type": "text", "text": prompt}]}}]
+            return {"data": said if params["sortDirection"] == "desc" else [{"item": {"type": "agentMessage"}}]}
+        queued = subprocess.CompletedProcess([], 0, "Queued message 01a29b80-2c55-7810-9350-1b1ff6c7309f\n", "")
+        with patch.object(codex, "rpc", side_effect=rpc), patch("agents.subprocess.run", return_value=queued), \
+             patch("agents.time.sleep"), patch.object(codex, "turn_output", return_value=("final", "receipt")) as output:
+            self.assertEqual(codex.queued_run(prompt), ("final", "receipt"))
+        output.assert_called_once_with("busy")
+
+    def test_queued_turn_interruption_is_reported_in_words(self):
+        codex = self.agents["codex"]
+        def rpc(method, params):
+            if method == "thread/turns/list":
+                return {"data": [{"id": "new", "status": "interrupted", "completedAt": 5}]}
+            return {"data": [{"item": {"type": "userMessage", "content": [{"type": "text", "text": "x"}]}}]}
+        queued = subprocess.CompletedProcess([], 0, "Queued message 01a29b80-2c55-7810-9350-1b1ff6c7309f\n", "")
+        with patch.object(codex, "rpc", side_effect=[{"data": []}, *[rpc("thread/turns/list", {}), rpc("", {}), rpc("", {})]]), \
+             patch("agents.subprocess.run", return_value=queued):
+            with self.assertRaisesRegex(RuntimeError, "队列任务已中断"):
+                codex.queued_run("x")
+
     def test_failed_and_explicitly_aborted_turns_never_return_a_receipt(self):
         codex = self.agents["codex"]
         codex.rollout = self.root / "events.jsonl"

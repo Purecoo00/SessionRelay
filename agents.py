@@ -365,8 +365,8 @@ class Claude:
 
         threads = [threading.Thread(target=feed, daemon=True),
                    threading.Thread(target=lambda: errors.append(p.stderr.read()), daemon=True)]
-        for t in threads:
-            t.start()
+        for thread in threads:
+            thread.start()
         blocks, result = [], {}
         try:
             # Read rows as they arrive so the app can show the review while it runs.
@@ -387,8 +387,8 @@ class Claude:
                 elif row.get("type") == "result":
                     result = row
             p.wait()
-            for t in threads:
-                t.join()
+            for thread in threads:
+                thread.join()
         except BaseException:
             if WINDOWS:
                 terminate_tree(p.pid)
@@ -629,7 +629,20 @@ class Codex:
             return self.rpc("thread/turns/list", {"threadId":self.sid,"sortDirection":"desc",
                                                 "itemsView":"notLoaded","limit":16})["data"]
 
-        baseline = {t["id"] for t in turns()}
+        def carries_prompt(tid):
+            # A new turn starts with the prompt; a turn already running takes it in later.
+            head = [self.rpc("thread/items/list", {"threadId":self.sid,"turnId":tid,"limit":limit,
+                                                   "sortDirection":order})["data"]
+                    for order, limit in (("asc", 8), ("desc", 50))]
+            messages = [r["item"] for page in head for r in page if r["item"]["type"] == "userMessage"]
+            found = any(m.get("clientId") == queue_id or any(b.get("text") == prompt for b in m.get("content", []))
+                        for m in messages)
+            return found, bool(messages)
+
+        # Codex folds a queued prompt into a turn that is still running, so those stay candidates.
+        before = turns()
+        running = {turn["id"] for turn in before if self.turn_state(turn) == "pending"}
+        baseline = {turn["id"] for turn in before} - running
         cmd = agent_command("codex", "queue", "--thread", self.sid, "--message", prompt, "--resume")
         result = subprocess.run(cmd, cwd=self.root, capture_output=True, encoding="utf-8", timeout=30,
                                 **cli_subprocess())
@@ -643,27 +656,25 @@ class Codex:
         seen, target = set(), None
         deadline = time.monotonic() + 180
         while True:
-            for t in turns():
-                tid = t["id"]
+            for turn in turns():
+                tid = turn["id"]
                 if tid in baseline or tid in seen or (target and target != tid):
                     continue
                 if not target:
-                    head = self.rpc("thread/items/list", {"threadId":self.sid,"turnId":tid,"limit":8})["data"]
-                    messages = [r["item"] for r in head if r["item"]["type"] == "userMessage"]
-                    if not any(m.get("clientId") == queue_id or
-                               any(b.get("text") == prompt for b in m.get("content", [])) for m in messages):
-                        if messages:
+                    found, spoken = carries_prompt(tid)
+                    if not found:
+                        if spoken and tid not in running:
                             seen.add(tid)
                         continue
                     target = tid
                     if self.started:
                         self.started(tid)
-                if t["status"] == "completed":
+                if turn["status"] == "completed":
                     final, receipt = self.turn_output(tid)
                     if not final:
                         raise RuntimeError(t("Codex 队列任务完成，但缺少最终答复。", "The queued Codex turn finished without a final answer."))
                     return final, receipt
-                if self.turn_state(t) in ("failed", "interrupted"):
+                if self.turn_state(turn) in ("failed", "interrupted"):
                     raise RuntimeError(t("Codex 队列任务已中断。请核对原会话。", "The queued Codex turn was interrupted. Check the Codex chat."))
             if not target and time.monotonic() > deadline:
                 raise RuntimeError(t("指令已排队但尚未观察到对应回合。请打开原 Codex 会话检查队列；不要重复发送。",
